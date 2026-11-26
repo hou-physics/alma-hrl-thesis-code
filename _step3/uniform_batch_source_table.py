@@ -61,8 +61,17 @@ def main():
     v = np.array([r["off"] for r in five])
     print(f"anchor five-source: mean {v.mean():+.2f} sd {v.std(ddof=1):.2f} "
           f"below {(v < 0).sum()}/{len(v)}")
-    assert abs(v.mean() + 0.12) < 0.005 and abs(v.std(ddof=1) - 0.80) < 0.005 \
-        and (v < 0).sum() == 2, "anchor mismatch - do not use this table"
+    # anchor updated 2026-09-11 (docs/decisions.md (30)/(31)): NGC 4945's
+    # H30a flux was corrected for a missing primary-beam correction, which
+    # moves the five-source mean from -0.12 to -0.11 dex (sd 0.80->0.82).
+    # anchor updated 2026-11-06 (docs/decisions.md (52)/(53)): per-source
+    # propagated sigma_F replaces the global x1.5; He 2-10 drops to an upper
+    # limit (S/N 2.65), leaving four sources at S/N >= 3.
+    for r in five:
+        print(f"   {r['galaxy']:<12} off {r['off']:+.2f}  S/N {r['sn']:.2f}")
+    assert len(v) == 4 and abs(v.mean() + 0.04) < 0.005 \
+        and abs(v.std(ddof=1) - 0.93) < 0.005 \
+        and (v < 0).sum() == 1, "anchor mismatch - do not use this table"
 
     # distant ULIRG offsets (the nine at D >= 183 Mpc, all upper limits)
     nine = sorted([r for r in brows if r["D"] >= 183], key=lambda r: r["off"])

@@ -24,6 +24,7 @@ from __future__ import annotations
 import csv
 import sys
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
 import numpy as np
 import matplotlib
@@ -40,8 +41,8 @@ from flux import calc_flux_sn                      # noqa: E402
 from known_lines import LINES_REST_HZ, line_free_mask_for_cube  # noqa: E402
 
 C_KMS = 299792.458
-WORK = "/Volumes/HouAstro/master/master_thesis/work_dir"
-OUT_DIR = Path("/Volumes/HouAstro/master/result_v2/_uniform_poc")
+WORK = str(WORK_DIR)
+OUT_DIR = ROOT / "result_v2" / "_uniform_poc"
 SIGMA_CONTOUR = 2.0
 SEED_SIGMA = 5.0        # v3: island survives only if its peak ≥ 5σ (two-level)
 W_FLOOR_KMS = 100.0     # v3: window floor — HRL thermal width in dwarfs > cold CO

@@ -19,13 +19,14 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
 import numpy as np
 
-BATCH = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
-NEWS = Path("/Volumes/HouAstro/master/result_v2/_new_sample")
-OUT_CSV = Path("/Volumes/HouAstro/master/result_v2/survey_registry.csv")
-OUT_MD = Path("/Volumes/HouAstro/master/result_v2/survey_registry.md")
+BATCH = Path(ROOT / "result_v2/_uniform_batch")
+NEWS = Path(ROOT / "result_v2/_new_sample")
+OUT_CSV = Path(ROOT / "result_v2/survey_registry.csv")
+OUT_MD = Path(ROOT / "result_v2/survey_registry.md")
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
@@ -76,10 +77,10 @@ def main():
             proc_coords.append((ra, dec))
         fc = r1.get("final_class", "")
         tier = rm.get("tier", "")
-        # status tiers on CALIBRATED S/N (global sigma_F factor 1.5,
-        # decisions.md 2026-08-22); measurement columns stay nominal.
+        # status tiers on S/N with the per-source propagated sigma_F
+        # (decisions.md 2026-11-06 (52); the global x1.5 is superseded).
         try:
-            sn_cal = float(rm.get("SN", "")) / 1.5
+            sn_cal = float(rm.get("SN", ""))
             if np.isfinite(sn_cal):
                 tier = ("detected" if sn_cal >= 5 else
                         "marginal" if sn_cal >= 3 else "upper-limit")
@@ -222,12 +223,12 @@ def main():
             "| F_Jykms | HRL integrated line flux inside the mask "
             "[Jy km/s] — negative values are noise, normal for upper "
             "limits |\n"
-            "| sigma_F | 1σ empirical uncertainty on F (line-free-"
-            "channel RMS scaled to the integration window) |\n"
-            "| SN | F / sigma_F, NOMINAL; the status tiers are evaluated "
-            "on the calibrated S/N = SN/1.5 (global sigma_F calibration, "
-            "decisions.md 2026-08-22): ≥5 detected, 3–5 marginal, "
-            "<3 upper limit |\n"
+            "| sigma_F | 1σ uncertainty on F, propagated per source "
+            "(line-free RMS, baseline extrapolation into the window, "
+            "channel correlation from the translated apertures; "
+            "decisions.md 2026-11-06 (52)) |\n"
+            "| SN | F / sigma_F; status tiers: ≥5 detected, 3–5 "
+            "marginal, <3 upper limit |\n"
             "| W_kms | integration width = tracer W20 line width "
             "(100 km/s floor; v3.2 adaptive bound) |\n"
             "| mask_area_beams, mask_area_arcsec2 | aperture (mask) "

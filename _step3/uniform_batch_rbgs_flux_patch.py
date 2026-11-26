@@ -31,8 +31,9 @@ import csv
 import re
 import shutil
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
-OUT = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
+OUT = ROOT / "result_v2" / "_uniform_batch"
 STAGE3 = OUT / "stage3_ir.csv"
 BACKUP = OUT / "stage3_ir_pscfsc_v1.csv"
 RBGS_CAT = "J/AJ/126/1607"

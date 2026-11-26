@@ -25,9 +25,10 @@ C_KMS = 299792.458
 # H39b read 232.025 GHz (+26 GHz off) and H51b read 208.290 GHz (+115 GHz off).
 # The H39b error mattered: 232.025 sits only 124 MHz from H30a, so the phantom
 # line fell inside every H30a spectral window and excised real baseline
-# channels near -160 km/s. Its measured effect on the fluxes was quantified
-# before the fix and found negligible (median 0.08 sigma_F, no source crossing
-# a tier boundary), so no re-run was required.
+# channels near -160 km/s. Its effect was first estimated in a white-noise
+# simulation (median 0.08 sigma_F); the 21 affected H30a sources were then
+# re-measured with the corrected entry (v3, 2026-11-06, decisions.md 52):
+# largest shift -0.51 sigma_F, no source crossed a tier boundary.
 LINES_REST_HZ = {
     # Hydrogen recombination lines (Mezger-Henderson)
     "H30a":   231.900928e9,

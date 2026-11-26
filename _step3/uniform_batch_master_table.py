@@ -26,11 +26,11 @@ from uniform_contour_poc import channel_velocities      # noqa: E402
 OUT = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
 C_KMS = 299792.458
 
-# Global uncertainty calibration: sigma_F from the channel RMS underestimates
-# the uncertainty of a windowed integral by this factor, measured on the
-# signal-free population (thesis ch. 5).  Every sigma_F, S/N and 3-sigma limit
-# quoted in the thesis carries it, so tiers must be cut on SN / SIGMA_CAL.
-SIGMA_CAL = 1.5
+# decisions.md 2026-11-06 (52): stage2 now writes sigma_F / SN as the
+# per-source propagated values (noise_prop.py); the global x1.5
+# calibration (2026-08-22) is superseded.  Kept as 1.0 so every
+# downstream expression stays valid; do not reintroduce a factor.
+SIGMA_CAL = 1.0
 
 
 def fnum(x):
@@ -89,7 +89,10 @@ def main():
         F, sig, sn = fnum(r2.get("F")), fnum(r2.get("sigma_F")), fnum(r2.get("SN"))
         # per-channel RMS of the mask-integrated spectrum (Frank's "RMS at
         # that area"), native Δv and normalized to the 10 km/s reference
-        rms_chan = sig / (np.sqrt(n_chan) * dv) * 1e3 \
+        # (from the white-noise sigma_F_nom: sigma_F is the propagated value
+        # since decisions 2026-11-06 (52) and is not RMS * sqrt(n) * dv)
+        sig_nom = fnum(r2.get("sigma_F_nom"))
+        rms_chan = sig_nom / (np.sqrt(n_chan) * dv) * 1e3 \
             if np.isfinite(n_chan) and n_chan > 0 else np.nan       # mJy
         rms10 = rms_chan * np.sqrt(dv / 10.0) if np.isfinite(rms_chan) else np.nan
         # IR size + provenance

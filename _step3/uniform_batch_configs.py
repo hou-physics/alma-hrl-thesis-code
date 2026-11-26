@@ -13,9 +13,10 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
-MY_CODE = Path("/Volumes/HouAstro/master/master_thesis/my_code")
-OUT_CSV = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch/batch_configs.csv")
+MY_CODE = ROOT / "master_thesis" / "my_code"
+OUT_CSV = ROOT / "result_v2" / "_uniform_batch" / "batch_configs.csv"
 
 FIELDS = ["weak_line", "strong_line", "hrl_pbcor_path", "co_nonpbcor_path",
           "co_pbcor_path", "z", "strong_line_window_kms"]
@@ -72,8 +73,9 @@ def build_table():
         ))
     # wave-1+ onboarded targets (2026-08-04): rows from the onboard CSV,
     # same schema + per-row pb_mult (pbcor × PB-plane flattening)
-    wave_csv = Path("/Volumes/HouAstro/master/master_thesis/work_dir"
-                    "/_wave1/wave1_configs.csv")
+    wave_csv = WORK_DIR / "_wave1" / "wave1_configs.csv"
+    if not wave_csv.exists():            # drive unplugged: cached copy
+        wave_csv = CACHE / "wave1_configs.csv"
     if wave_csv.exists():
         import csv as _csv
         for r in _csv.DictReader(open(wave_csv)):

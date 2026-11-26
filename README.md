@@ -46,12 +46,19 @@ selection (`target_list_build/`) → retrieval (`galaxies/*/step-1_download.py`)
 - **Run layout.** The batch drivers glob `*_analyse_code/step3_analyze.py`
   next to `_step3/`; the `galaxies/` folder collects these per-source
   directories for readability — place (or symlink) them beside `_step3/`
-  when running. The scripts carry absolute data paths from the machine the
-  survey ran on: adjust the path constants at the top of the batch drivers
-  (and in the configuration records) to your layout. One path sits
-  mid-file: `_step3/uniform_batch_configs.py` reads the wave-1 table from
-  the survey machine's `work_dir/_wave1/`; repoint it to
-  `galaxies/wave1_configs.csv` when reproducing.
+  when running. Most data paths now come from `_step3/project_paths.py`:
+  the project root is derived from the file location of the survey
+  machine's layout, and the drive holding the ALMA cubes is read from the
+  environment variable `HRL_DRIVE_ROOT`. Adjust `ROOT` there, and the few
+  remaining path constants at the top of older scripts, to your layout.
+  `_step3/uniform_batch_configs.py` reads the wave-1 table from the drive
+  and falls back to a local copy; point it to `galaxies/wave1_configs.csv`
+  when reproducing.
+- **Uncertainties.** Each flux uncertainty is propagated per spectrum
+  through the baseline fit and the channel correlation
+  (`_step3/noise_prop.py`, called from stage 2); `stage2_flux.csv` keeps
+  the white-noise value `sigma_F_nom` and the ratio `noise_factor` next to
+  the propagated `sigma_F`.
 - **Configuration records are parsed, not executed.** The per-source
   `step3_analyze.py` files are read by `_step3/uniform_batch_configs.py`
   for paths, lines, and redshifts; their docstrings are the working notes

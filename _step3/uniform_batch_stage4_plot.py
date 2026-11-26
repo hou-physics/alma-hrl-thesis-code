@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import sys
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
 import numpy as np
 import matplotlib
@@ -30,10 +31,11 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, str(Path(__file__).parent))
 from plot_style import setup_thesis_style, apply_clean_spines  # noqa: E402
 
-# Global sigma_F calibration (decisions.md 2026-08-22): the signal-free
-# population shows the white-noise sigma_F underestimates the windowed-
-# integral uncertainty by x1.5; all plotted sigmas/tiers are calibrated.
-SIGMA_CAL = 1.5
+# decisions.md 2026-11-06 (52): stage2 now writes sigma_F / SN as the
+# per-source propagated values (noise_prop.py); the global x1.5
+# calibration (2026-08-22) is superseded.  Kept as 1.0 so every
+# downstream expression stays valid; do not reintroduce a factor.
+SIGMA_CAL = 1.0
 
 DISPLAY_NAMES = {"eso097-013": "Circinus", "he2-10": "He 2-10"}
 
@@ -52,7 +54,7 @@ def display_name(g):
 from uniform_batch_configs import build_table                  # noqa: E402
 from uniform_batch_stage1 import REST_HZ                       # noqa: E402
 
-OUT = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
+OUT = ROOT / "result_v2" / "_uniform_batch"
 SM96 = dict(w12=13.48, w25=5.16, w60=2.58, w100=1.00)   # Sanders & Mirabel 1996
 MPC_M = 3.0857e22
 LSUN_W = 3.828e26
@@ -64,41 +66,83 @@ LINE_STYLE = {"H30a": dict(color="#1f77b4", marker="o", label="H30α"),
 # I_n ∝ n^-6, so lines are multiplied by n^6 to share one scale
 N6 = {"H30a": 30.0 ** 6, "H40a": 40.0 ** 6}
 
-# Previous-works points, DIGITIZED BY EYE from Bittner (2022) Fig. 5.2
-# (right panel): Lau sample (blue), literature compilation (red), Badescu
-# in prep. (gray). Approximate to ~±0.1 dex — REPLACE with table values via
-# /paper-query before thesis use. (x, y) in log10; ul = upper limit.
-HIST_DIGITIZED = [
-    # --- Lau sample ---
-    (7.90, 9.62, True), (8.45, 9.50, True), (8.70, 9.95, True),
-    (9.00, 10.00, True), (8.95, 10.15, False), (9.10, 10.10, False),
-    (9.20, 9.92, True), (9.28, 9.93, True), (9.95, 10.55, False),
-    (10.75, 11.75, True), (11.15, 11.97, False), (11.55, 11.73, True),
-    (11.72, 12.63, True), (11.90, 12.68, True),
-    # --- literature compilation ---
-    (9.62, 10.65, True), (9.66, 10.25, True), (10.05, 10.35, True),
-    (10.10, 10.85, True), (10.63, 11.50, False), (10.68, 11.55, True),
-    (11.10, 11.75, True), (11.40, 12.30, False), (11.43, 12.18, True),
-    # --- Badescu (in prep.) ---
-    (9.45, 11.35, False), (9.70, 10.80, False), (9.88, 11.00, False),
-    (9.97, 11.00, False), (9.95, 11.20, False), (9.93, 11.60, True),
-    (10.00, 10.60, False), (10.42, 12.10, True), (10.52, 12.45, True),
-    (11.58, 13.45, True), (11.65, 13.50, False), (11.70, 13.40, True),
+# Previous-works points from Bittner (2022) Fig. 5.2, RIGHT panel (printed
+# p. 59, PDF page index 68 of Masterthesis_Ada_Bittner_Feb_2022_signed.pdf).
+# The figure is vector graphics, so the values below were read from the
+# drawing primitives (PyMuPDF page.get_drawings()), not by eye: marker
+# centers in page points converted with the axis tick marks (x: 7.5 at
+# 356.69 pt, 12.0 at 528.93 pt; y: 9 at 645.56 pt, 14 at 493.02 pt), an
+# upper limit being a marker with a vertical stroke ending in a filled
+# arrowhead below it. Precision is set by the marker center, < 0.02 dex.
+# Group = marker colour in her figure (caption p. 59): blue = the galaxies
+# of Lau (2019), red = values from the literature, gray = the Badescu
+# sample then in preparation. The blue markers follow Lau's own Fig. 4.1
+# (his p. 27): filled = core emission, open = extended emission; the
+# superscripts 1/2 on NGC 3628 are the two threshold choices (best S/N of
+# CO vs of H30a), not two lines. Open markers are stroke-only paths in the
+# PDF (no fill), so they must be collected separately from the filled ones.
+# Legend swatches excluded. Counts 14 + 10 + 13 = 37, 23 upper limits.
+# Arrowheads are two-segment filled paths except the one under the Arp 220
+# extended-emission marker (11.913, 12.681), a closed three-segment
+# triangle; a head detector must accept both. (log10 x, log10 y, upper limit)
+# History: the 2026-08 version of this list was a by-eye digitization with
+# 35 entries; the 2026-09-11 figure audit found seven wrong upper-limit
+# flags, two offsets > 0.1 dex and two missing points; a first vector
+# re-extraction the same day missed the seven open markers (decisions.md 49).
+HIST_FIG52 = [
+    # --- Lau (2019) galaxies, filled = core emission (blue) ---
+    ("lau", 7.897, 9.621, True), ("lau", 8.431, 9.503, True),
+    ("lau", 8.942, 10.136, False), ("lau", 9.136, 10.076, False),
+    ("lau", 10.699, 11.425, True), ("lau", 11.161, 11.964, True),
+    ("lau", 11.552, 11.739, True),
+    # --- Lau (2019) galaxies, open = extended emission (blue) ---
+    ("lau_ext", 8.706, 9.946, True), ("lau_ext", 8.993, 9.992, True),
+    ("lau_ext", 9.208, 9.873, False), ("lau_ext", 9.291, 9.949, False),
+    ("lau_ext", 10.774, 11.764, True), ("lau_ext", 11.784, 12.628, True),
+    ("lau_ext", 11.913, 12.681, True),
+    # --- literature compilation (red) ---
+    ("lit", 9.620, 10.245, True), ("lit", 9.623, 10.647, True),
+    ("lit", 9.906, 10.327, True), ("lit", 10.072, 10.604, False),
+    ("lit", 10.102, 10.791, False), ("lit", 10.631, 11.466, True),
+    ("lit", 10.660, 11.527, True), ("lit", 11.110, 11.746, True),
+    ("lit", 11.386, 12.170, True), ("lit", 11.408, 12.299, True),
+    # --- Badescu (in prep. at the time) (gray) ---
+    ("bad", 9.430, 11.333, False), ("bad", 9.740, 10.799, False),
+    ("bad", 9.890, 10.987, False), ("bad", 9.920, 11.188, False),
+    ("bad", 9.930, 10.547, False), ("bad", 9.950, 10.836, True),
+    ("bad", 9.950, 11.602, True), ("bad", 9.970, 10.992, False),
+    ("bad", 10.433, 12.092, True), ("bad", 10.680, 12.445, True),
+    ("bad", 11.530, 13.453, True), ("bad", 11.640, 13.491, False),
+    ("bad", 11.660, 13.371, False),
 ]
 HIST_FIT = (1.234, -1.30)   # Bittner 2022 Fig 5.2 linear fit (log-log)
 
 
 def draw_previous_works(ax):
-    for lx, ly, ul in HIST_DIGITIZED:
+    """Returns the y values of the arrow tips so the caller can keep them
+    inside the axes (matplotlib autoscale ignores annotations)."""
+    tips = []
+    for _grp, lx, ly, ul in HIST_FIG52:
         x, y = 10 ** lx, 10 ** ly
         ax.plot(x, y, "x", color="#999999", ms=7, mew=1.6, zorder=1)
         if ul:
             ax.annotate("", xy=(x, y / 1.8), xytext=(x, y),
                         arrowprops=dict(arrowstyle="-|>", lw=0.8,
                                         color="#999999", alpha=0.8))
+            tips.append(y / 1.8)
     xs = np.array([2e8, 3e12])
     ax.plot(xs, 10 ** (HIST_FIT[0] * np.log10(xs) + HIST_FIT[1]),
             "-", color="#444444", lw=1.2, zorder=1)
+    return tips
+
+
+def fit_arrows(ax, tips):
+    """Extend the lower y limit so every downward arrow ends inside the
+    axes (2026-09-11 figure audit: the NGC 5408 arrow, tip at y/2.2,
+    fell below the autoscaled limit and was silently dropped)."""
+    if tips:
+        lo, hi = ax.get_ylim()
+        ax.set_ylim(min(lo, min(tips) / 1.4), hi)
 
 
 def fnum(x):
@@ -186,6 +230,7 @@ def line_lum_conv(r):
 
 
 def draw(ax, rows, xkey, ykey_scale):
+    tips = []
     for r in rows:
         st = LINE_STYLE[r["line"]]
         x = r[xkey]
@@ -218,6 +263,7 @@ def draw(ax, rows, xkey, ykey_scale):
             ax.annotate("", xy=(x, y / 2.2), xytext=(x, y),
                         arrowprops=dict(arrowstyle="-|>", lw=1.0,
                                         color=st["color"], alpha=0.8))
+            tips.append(y / 2.2)
         if tier in ("det", "marg"):
             # per-source offsets: NGC 4945/253/3628 crowd one spot (L11 2026-08-28)
             offs = {"ngc4945": (-64, -3), "ngc253": (6, -13),
@@ -228,6 +274,7 @@ def draw(ax, rows, xkey, ykey_scale):
                         alpha=1.0 if tier == "det" else 0.6)
     ax.set_xscale("log"); ax.set_yscale("log")
     apply_clean_spines(ax)
+    return tips
 
 
 def main():
@@ -241,7 +288,8 @@ def main():
     # Panel A — flux vs flux (distance-free; internal diagnostic, not a
     # thesis figure per decisions.md 2026-08-02 (2))
     ax = axes[0]
-    draw(ax, rows, "fir_central", lambda r: N6[r["line"]] / N6["H30a"])
+    fit_arrows(ax, draw(ax, rows, "fir_central",
+                        lambda r: N6[r["line"]] / N6["H30a"]))
     ax.set_xlabel(r"$F_\mathrm{TIR}$ (aperture-matched) [W m$^{-2}$]")
     ax.set_ylabel(r"$n^6$-scaled $F_\mathrm{HRL}$ [Jy km s$^{-1}$, H30α-equiv.]")
     ax.set_title("Flux–flux (distance-free, internal check)")
@@ -254,7 +302,8 @@ def main():
         d2 = 4 * np.pi * (r["D"] * MPC_M) ** 2
         r["L_tir"] = r["fir_central"] * d2 / LSUN_W
     # y = n^6 × L(HRL)/L_sun — predecessors' axis (Lau Fig 1.1 / Bittner Fig 5.2)
-    draw(ax, lrows, "L_tir", lambda r: line_lum_conv(r) * N6[r["line"]])
+    fit_arrows(ax, draw(ax, lrows, "L_tir",
+                        lambda r: line_lum_conv(r) * N6[r["line"]]))
     ax.set_xlabel(r"$L_\mathrm{TIR}$ (aperture-matched) [$L_\odot$]")
     ax.set_ylabel(r"$n^6\,L_\mathrm{HRL}$ [$L_\odot$]")
     n_lit = sum(r["dflag"] == "literature" for r in lrows)
@@ -290,8 +339,9 @@ def main():
     print(f"thesis panel (mask-level x): {len(brows)} sources "
           f"({len(lrows) - len(brows)} without 8um fraction excluded)")
     fig, ax = plt.subplots(figsize=(8.0, 6.6))
-    draw_previous_works(ax)
-    draw(ax, brows, "L_tir", lambda r: line_lum_conv(r) * N6[r["line"]])
+    tips = draw_previous_works(ax)
+    tips += draw(ax, brows, "L_tir", lambda r: line_lum_conv(r) * N6[r["line"]])
+    fit_arrows(ax, tips)
     # Not "CO-aperture": the aperture follows whichever bright tracer the
     # pairing rule selected, and for three of the measured sources that is
     # CS(2-1) rather than CO.
@@ -300,7 +350,7 @@ def main():
     ax.set_ylabel(r"$n^6\,L_\mathrm{HRL}$ [$L_\odot$]")
     hist_handles = handles + [
         plt.Line2D([], [], ls="", marker="x", color="#999999", mew=1.6,
-                   label="previous works (digitized from Bittner 2022)"),
+                   label="previous works (Bittner 2022, Fig. 5.2)"),
         plt.Line2D([], [], ls="-", color="#444444",
                    label="linear fit, Bittner 2022"),
     ]

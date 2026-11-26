@@ -31,6 +31,7 @@ import csv
 import sys
 import warnings
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
 import numpy as np
 import matplotlib
@@ -53,7 +54,7 @@ try:
 except Exception:
     pass
 
-OUT = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
+OUT = ROOT / "result_v2" / "_uniform_batch"
 WISE_DIR = OUT / "wise"
 THUMB_DIR = OUT / "ir_thumbs"
 CSV_PATH = OUT / "stage3_ir.csv"

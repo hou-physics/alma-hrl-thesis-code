@@ -2,7 +2,7 @@
 inspection of every analyzed galaxy's shape/size (no manual FITS opening).
 
 Per panel: cached stage-1 mom-0 (RdBu_r, zero-centered, project convention),
-frozen-prescription mask contour (lime), beam FWHM circle (bottom left),
+frozen-prescription mask contour (lime), beam FWHM ellipse (bottom left),
 30″ scale bar with kpc equivalent (cz/70 where valid). Wave-1 targets are
 tagged "· w1" with a gold title (double-coded).
 
@@ -17,7 +17,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Circle
+from matplotlib.patches import Ellipse
 from astropy.io import fits
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -107,11 +107,19 @@ def panel(ax, row):
         ax.contour(mask[crop][::stride, ::stride], levels=[0.5],
                    colors="lime", linewidths=0.7)
 
-    # beam circle (bottom left) + 30" scale bar (bottom right)
+    # beam ellipse (bottom left) + scale bar (bottom right). True FWHM
+    # ellipse: BMAJ x BMIN at BPA (east of north; with CDELT1 < 0 east is
+    # to the left, so the position angle is the counterclockwise rotation
+    # of the major axis from the panel's vertical). No minimum display
+    # size: the 2026-09-11 figure audit found the old BMAJ circle with a
+    # 1-pixel floor overstated the NGC 2903 beam by about 25%.
     ny, nx = disp.shape
-    b_r = 0.5 * beam_as / (pix_as * stride)
-    ax.add_patch(Circle((0.07 * nx, 0.08 * ny), max(b_r, 1.0), fill=False,
-                        color="black", lw=0.9))
+    bmaj_disp = beam_as / (pix_as * stride)
+    bmin_disp = float(hdr["BMIN"]) * 3600.0 / (pix_as * stride)
+    bpa = float(hdr.get("BPA", 0.0))
+    ax.add_patch(Ellipse((0.07 * nx, 0.08 * ny), width=bmin_disp,
+                         height=bmaj_disp, angle=bpa, fill=False,
+                         color="black", lw=0.9))
     # adaptive scale bar: largest ladder step fitting 45% of the panel
     # (a fixed 30″ bar overflows tiny-pixel high-res maps — NGC 1377 —
     # and autoscale then blows up the axes limits)
@@ -176,7 +184,7 @@ def main():
     # ("frozen mask", "lime", "wave-1"), an em dash the thesis style forbids,
     # and a fixed "30″ bar" that four different bar lengths contradict.
     fig.suptitle("Bright-tracer moment-0 maps: integration aperture (green), "
-                 "beam (circle), scale bar per panel", fontsize=24, y=1.004)
+                 "beam (ellipse), scale bar per panel", fontsize=24, y=1.004)
     plt.tight_layout()
     out = OUT / "co_mom0_gallery.png"
     plt.savefig(out, dpi=140, bbox_inches="tight")

@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import sys
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
 import numpy as np
 import matplotlib
@@ -29,7 +30,7 @@ from uniform_contour_poc import (build_mask, beam_fwhm_pix_of,  # noqa: E402
 from uniform_batch_configs import build_table              # noqa: E402
 from known_lines import LINES_REST_HZ                      # noqa: E402
 
-OUT = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
+OUT = ROOT / "result_v2" / "_uniform_batch"
 S_FROZEN = 1.0
 
 REST_HZ = {
@@ -44,7 +45,7 @@ CAT_KEY = {"H30a": "H30a", "H40a": "H40a", "CO21": "CO2-1",
            "CO10": "CO1-0", "13CO21": "13CO2-1"}
 
 # strong nonpbcor deleted for NGC 253 — flatten pbcor mom-0 with the MFS PB
-PB_MULT = {"ngc253": "/Volumes/HouAstro/master/master_thesis/work_dir/NGC253/"
+PB_MULT = {"ngc253": str(WORK_DIR) + "/NGC253/"
                      "NGC253_spw31_pb_mfs.fits"}
 
 CSV_PATH = OUT / "stage1_masks.csv"

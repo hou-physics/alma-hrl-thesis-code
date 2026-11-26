@@ -4,7 +4,8 @@ Per source (final_class A / A-domain-flagged in stage1_masks.csv):
   1. rebuild frozen mask from the stage-1 cached mom-0 (s=1, 2σ + 5σ seed);
   2. bright-line spectrum → W20 + centroid; coherence gate (W20 unmeasurable
      → data-quality exit, no silent numbers);
-  3. HRL pbcor pass (single read, all masks): flux + empirical σ + S/N,
+  3. HRL pbcor pass (single read, all masks): flux + per-source propagated σ
+     (noise_prop.py, decisions 2026-11-06 (52)) + S/N,
      skirt + ≤16 translation nulls as diagnostics;
   4. verdict: S/N ≥ 3 → detection marker, else upper limit (all sources get
      flux ± 1σ regardless — correlation-plot convention).
@@ -18,6 +19,7 @@ from __future__ import annotations
 import csv
 import sys
 from pathlib import Path
+from project_paths import ROOT, WORK_DIR, CACHE  # noqa: E402
 
 import numpy as np
 import matplotlib
@@ -28,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from cube_io import load_cube, get_beam_area_pix          # noqa: E402
 from flux import calc_flux_sn                              # noqa: E402
 from known_lines import LINES_REST_HZ, line_free_mask_for_cube  # noqa: E402
+from noise_prop import noise_factor                         # noqa: E402
 from uniform_contour_poc import (build_mask, beam_fwhm_pix_of,  # noqa: E402
                                  channel_velocities, multi_mask_spectra,
                                  line_width, place_nulls, W_FLOOR_KMS,
@@ -35,15 +38,38 @@ from uniform_contour_poc import (build_mask, beam_fwhm_pix_of,  # noqa: E402
 from uniform_batch_configs import build_table              # noqa: E402
 from uniform_batch_stage1 import REST_HZ, PB_MULT, CAT_KEY  # noqa: E402
 
-OUT = Path("/Volumes/HouAstro/master/result_v2/_uniform_batch")
+OUT = ROOT / "result_v2" / "_uniform_batch"
 S_FROZEN = 1.0
 K_NULLS = 16
 W20_BOUND_CAP = 600.0      # v3.2 guardrail 1: no sample-class galaxy is
 #                            broader; beyond ±600 km/s "width" is not rotation
 CSV_PATH = OUT / "stage2_flux.csv"
+DISPLAY_BIN_KMS = 20.0     # recombination-line panel only: block-average
+#                            channels to ~20 km/s for DISPLAY (advisor
+#                            suggestion 2026-11). Lines are 100-300 km/s wide;
+#                            native 1-10 km/s channels hide them in noise.
+#                            F, sigma_F, S/N are always computed on native
+#                            channels — this never touches a number.
+
+
+def bin_for_display(v, spec, dv, target_kms=DISPLAY_BIN_KMS):
+    """Non-overlapping block average of a spectrum to ~target_kms channels.
+    Returns (v_binned, spec_binned); identity if channels are already wider."""
+    n = int(round(target_kms / dv))
+    if n <= 1:
+        return np.asarray(v), np.asarray(spec)
+    m = (len(spec) // n) * n
+    vb = np.asarray(v[:m], float).reshape(-1, n).mean(axis=1)
+    with np.errstate(invalid="ignore"):
+        sb = np.nanmean(np.asarray(spec[:m], float).reshape(-1, n), axis=1)
+    return vb, sb
+
+
 CSV_FIELDS = ["galaxy", "hrl_line", "strong_line", "final_class",
               "W20_raw", "W_used", "v_cen", "nbeam", "n_islands",
               "F", "sigma_F", "SN", "verdict",
+              "sigma_F_nom", "SN_nom", "noise_factor", "f_extrap", "rho1",
+              "acf_source",
               "F_skirt", "SN_skirt", "null_mean", "null_std", "n_nulls",
               "coherent", "note"]
 
@@ -52,6 +78,62 @@ def stage1_class():
     with open(OUT / "stage1_masks.csv") as f:
         return {r["galaxy"]: r["final_class"] for r in csv.DictReader(f)}
 
+
+
+def draw_stage2_figure(P, out_png):
+    """Draw the three-panel stage-2 figure from a plot pack (dict / npz).
+    Pure plotting: needs no cube, so figures can be redrawn from
+    stage2_plotpacks/{galaxy}.npz alone (replot_stage2.py)."""
+    from uniform_batch_stage4_plot import display_name
+    name = str(P["name"]); work = P["work"]; finite2d = P["finite2d"]
+    mask = P["mask"]; v_s = P["v_s"]; spec_s_sub = P["spec_s_sub"]
+    v_cen = float(P["v_cen"]); w_used = float(P["w_used"])
+    win = float(P["win"]); v_h = P["v_h"]; specs = P["specs"]
+    ch_lo = int(P["ch_lo"]); ch_hi = int(P["ch_hi"]); dv_h = float(P["dv_h"])
+    row = {"strong_line": str(P["strong_line"]), "weak_line": str(P["weak_line"])}
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2))
+    PRETTY = {"CO21": "CO(2-1)", "CS21": "CS(2-1)", "HCO+10": "HCO+(1-0)",
+              "H30a": "H30α", "H40a": "H40α"}
+    ax = axes[0]
+    show = np.where(finite2d, work, np.nan)
+    vmax = np.nanpercentile(show, 99.7)
+    ax.imshow(show, origin="lower", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
+    ax.contour(mask, levels=[0.5], colors="lime", linewidths=1.0)
+    # Panel titles name the source and the line only.  Fluxes, uncertainties
+    # and tiers live in the caption and the survey table; printing a third
+    # copy here is the one place they can disagree, and it did — these
+    # titles carried the nominal sigma and S/N while the text carries the
+    # calibrated ones (2026-08-26).
+    ax.set_title(f"{display_name(name)}  {PRETTY.get(row['strong_line'], row['strong_line'])} mask",
+                 fontsize=15)
+    ax = axes[1]
+    ax.step(v_s, spec_s_sub, where="mid", color="C0", lw=1)
+    ax.axvspan(v_cen - w_used / 2, v_cen + w_used / 2, alpha=0.15, color="C3")
+    ax.axhline(0, color="gray", lw=0.5)
+    ax.set_xlim(-win - 100, win + 100)
+    ax.set_title(f"{PRETTY.get(row['strong_line'], row['strong_line'])} profile", fontsize=15)
+    ax.set_xlabel("v [km/s]"); ax.set_ylabel("S [Jy]")
+    ax = axes[2]
+    for sp in specs[2:]:
+        ax.step(*bin_for_display(v_h, sp, dv_h), where="mid", color="gray",
+                lw=0.5, alpha=0.35)
+    ax.step(*bin_for_display(v_h, specs[0], dv_h), where="mid", color="C0",
+            lw=1.3, label="signal")
+    ax.step(*bin_for_display(v_h, specs[1], dv_h), where="mid", color="C1",
+            lw=0.9, label="annulus")
+    ax.axvspan(v_cen - w_used / 2, v_cen + w_used / 2, alpha=0.15, color="C3")
+    ax.axhline(0, color="gray", lw=0.5)
+    ax.set_xlim(v_h[ch_lo], v_h[ch_hi])
+    ax.set_title(f"{PRETTY.get(row['weak_line'], row['weak_line'])} spectrum", fontsize=15)
+    ax.set_xlabel("v [km/s]"); ax.set_ylabel("S [Jy]")
+    ax.legend(fontsize=11)
+    for a in axes:
+        a.tick_params(labelsize=12)
+        a.xaxis.label.set_size(13); a.yaxis.label.set_size(13)
+    plt.tight_layout()
+    Path(out_png).parent.mkdir(exist_ok=True)
+    plt.savefig(out_png, dpi=120)
+    plt.close()
 
 def process(row, final_class):
     name = row["galaxy"]
@@ -181,53 +263,29 @@ def process(row, final_class):
     f_nulls = np.array([calc_flux_sn(sp, center_ch, w_used, dv_h,
                                      baseline_exclude_half_width_kms=excl)[0]
                         for sp in specs[2:]])
-    sigma = F / sn if sn else np.nan
+    # decisions.md 2026-11-06 (52): sigma_F is the per-source propagated
+    # uncertainty (baseline extrapolation + channel correlation from the
+    # translated apertures), replacing the global x1.5 calibration.  The
+    # white-noise value from calc_flux_sn is kept as sigma_F_nom.
+    sigma_nom = F / sn if sn else np.nan
+    fac, ninfo = noise_factor(specs[0], list(specs[2:]), center_ch, w_used,
+                              dv_h, excl)
+    sigma = sigma_nom * fac
+    sn_nom = sn
+    sn = F / sigma if sigma else 0.0
     verdict = "detection" if sn >= 3 else "upper-limit"
     print(f"  F={F:.3f} ± {sigma:.3f}  S/N={sn:.1f}  → {verdict}  "
           f"nulls {len(shifts)}", flush=True)
 
-    # figure
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2))
-    from uniform_batch_stage4_plot import display_name
-    PRETTY = {"CO21": "CO(2-1)", "CS21": "CS(2-1)", "HCO+10": "HCO+(1-0)",
-              "H30a": "H30α", "H40a": "H40α"}
-    ax = axes[0]
-    show = np.where(finite2d, work, np.nan)
-    vmax = np.nanpercentile(show, 99.7)
-    ax.imshow(show, origin="lower", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
-    ax.contour(mask, levels=[0.5], colors="lime", linewidths=1.0)
-    # Panel titles name the source and the line only.  Fluxes, uncertainties
-    # and tiers live in the caption and the survey table; printing a third
-    # copy here is the one place they can disagree, and it did — these
-    # titles carried the nominal sigma and S/N while the text carries the
-    # calibrated ones (2026-08-26).
-    ax.set_title(f"{display_name(name)}  {PRETTY.get(row['strong_line'], row['strong_line'])} mask",
-                 fontsize=15)
-    ax = axes[1]
-    ax.step(v_s, spec_s_sub, where="mid", color="C0", lw=1)
-    ax.axvspan(v_cen - w_used / 2, v_cen + w_used / 2, alpha=0.15, color="C3")
-    ax.axhline(0, color="gray", lw=0.5)
-    ax.set_xlim(-win - 100, win + 100)
-    ax.set_title(f"{PRETTY.get(row['strong_line'], row['strong_line'])} profile", fontsize=15)
-    ax.set_xlabel("v [km/s]"); ax.set_ylabel("S [Jy]")
-    ax = axes[2]
-    for sp in specs[2:]:
-        ax.step(v_h, sp, where="mid", color="gray", lw=0.4, alpha=0.35)
-    ax.step(v_h, specs[0], where="mid", color="C0", lw=1, label="signal")
-    ax.step(v_h, specs[1], where="mid", color="C1", lw=0.7, label="annulus")
-    ax.axvspan(v_cen - w_used / 2, v_cen + w_used / 2, alpha=0.15, color="C3")
-    ax.axhline(0, color="gray", lw=0.5)
-    ax.set_xlim(v_h[ch_lo], v_h[ch_hi])
-    ax.set_title(f"{PRETTY.get(row['weak_line'], row['weak_line'])} spectrum", fontsize=15)
-    ax.set_xlabel("v [km/s]"); ax.set_ylabel("S [Jy]")
-    ax.legend(fontsize=11)
-    for a in axes:
-        a.tick_params(labelsize=12)
-        a.xaxis.label.set_size(13); a.yaxis.label.set_size(13)
-    plt.tight_layout()
-    (OUT / "stage2_figs").mkdir(exist_ok=True)
-    plt.savefig(OUT / "stage2_figs" / f"{name}.png", dpi=120)
-    plt.close()
+    # figure (inputs saved as a plot pack so the figure can be redrawn
+    # without the cube: replot_stage2.py)
+    pack = dict(name=name, work=work, finite2d=finite2d, mask=mask, v_s=v_s,
+                spec_s_sub=spec_s_sub, v_cen=v_cen, w_used=w_used, win=win,
+                v_h=v_h, specs=specs, ch_lo=ch_lo, ch_hi=ch_hi, dv_h=dv_h,
+                strong_line=row["strong_line"], weak_line=row["weak_line"])
+    (OUT / "stage2_plotpacks").mkdir(exist_ok=True)
+    np.savez_compressed(OUT / "stage2_plotpacks" / f"{name}.npz", **pack)
+    draw_stage2_figure(pack, OUT / "stage2_figs" / f"{name}.png")
 
     return dict(galaxy=name, hrl_line=row["weak_line"],
                 strong_line=row["strong_line"], final_class=final_class,
@@ -235,6 +293,10 @@ def process(row, final_class):
                 v_cen=round(v_cen, 1), nbeam=round(nbeam, 1),
                 n_islands=n_kept, F=round(F, 4),
                 sigma_F=round(sigma, 4), SN=round(sn, 2), verdict=verdict,
+                sigma_F_nom=round(sigma_nom, 4), SN_nom=round(sn_nom, 2),
+                noise_factor=round(fac, 3),
+                f_extrap=round(ninfo["f_extrap"], 3),
+                rho1=round(ninfo["rho1"], 3), acf_source=ninfo["acf_source"],
                 F_skirt=round(F_sk, 4), SN_skirt=round(sn_sk, 2),
                 null_mean=round(float(np.mean(f_nulls)), 4) if len(f_nulls) else "",
                 null_std=round(float(np.std(f_nulls)), 4) if len(f_nulls) else "",
